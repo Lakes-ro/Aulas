@@ -59,7 +59,7 @@ const CADASTROS = {
   planos_ofertas: ['Planos e preços', [['nome'], ['instrumento_id', 'instrumento'], ['tipo', TIPO_PLANO], ['frequencia_texto'],
     ['total_aulas', 'number'], ['validade_dias', 'number'], ['preco', 'number'], ['antecedencia_reagendar_horas', 'number'], ['ativo', SIM]]],
   disponibilidade_professor: ['Horários de atendimento', [['dia_semana', DIAS], ['hora_inicio', 'hora'], ['hora_fim', 'hora'], ['intervalo_min', 'number'], ['ativo', SIM]], true],
-  bloqueios_agenda: ['Bloqueios na agenda', [['inicio', 'datetime-local'], ['fim', 'datetime-local'], ['motivo']], true],
+  bloqueios_agenda: ['Bloqueios na agenda', [['inicio', 'datahora'], ['fim', 'datahora'], ['motivo']], true],
   ementas_pedagogicas: ['Ementas', [['instrumento_id', 'instrumento'], ['nivel', NIVEL], ['faixa_etaria', FAIXA],
     ['ordem', 'number'], ['titulo_modulo'], ['conteudo_teorico'], ['conteudo_pratico'], ['repertorio_sugerido'], ['pdf_material_url']], true],
 };
@@ -108,7 +108,7 @@ const ORDEM = {
 
 function paraCampo(valor, tipo) {
   if (valor == null) return '';
-  if (tipo === 'datetime-local') return new Date(valor).toLocaleString('sv-SE', { timeZone: FUSO }).replace(' ', 'T').slice(0, 16);
+  if (tipo === 'datetime-local' || tipo === 'datahora') return new Date(valor).toLocaleString('sv-SE', { timeZone: FUSO }).replace(' ', 'T').slice(0, 16);
   if (tipo === 'time' || tipo === 'hora') return hm(valor);
   return String(valor);
 }
@@ -120,6 +120,11 @@ function editar(tabela, linha, instrumentos, recarregar) {
     if (tipo === 'hora') {
       const lista = v && !HORAS.includes(v) ? [...HORAS, v].sort() : HORAS;
       return `<select name="${nome}"><option value="">—</option>${lista.map((h) => `<option ${h === v ? 'selected' : ''}>${h}</option>`).join('')}</select>`;
+    }
+    if (tipo === 'datahora') {
+      const [dia = '', hora = ''] = v.split('T');
+      const lista = hora && !HORAS.includes(hora) ? [...HORAS, hora].sort() : HORAS;
+      return `<span class="linha" data-datahora><input type="hidden" name="${nome}" value="${esc(v)}"><input type="date" data-dia value="${esc(dia)}" aria-label="Dia"><select data-hora aria-label="Hora (24 horas)"><option value="">Hora</option>${lista.map((h) => `<option ${h === hora ? 'selected' : ''}>${h}</option>`).join('')}</select></span>`;
     }
     if (Array.isArray(tipo) || tipo === 'instrumento') {
       const opcoes = tipo === 'instrumento' ? instrumentos.map((i) => [i.id, i.nome]) : tipo;
@@ -133,6 +138,13 @@ function editar(tabela, linha, instrumentos, recarregar) {
     : `<label>${esc(ROTULOS[c[0]] ?? c[0].replaceAll('_', ' '))}${controle(c)}${dica(c[0])}</label>`);
   const d = modal(`<h2>${esc(titulo)}</h2><form>${campos.map(campo).join('')}
     <button>Salvar</button>${linha && apagavel ? '<button type="button" id="apagar">Excluir</button>' : ''}</form>`);
+  d.querySelectorAll('[data-datahora]').forEach((g) => {
+    const junta = () => {
+      const dia = g.querySelector('[data-dia]').value, hora = g.querySelector('[data-hora]').value;
+      g.querySelector('input[type="hidden"]').value = dia && hora ? `${dia}T${hora}` : '';
+    };
+    g.addEventListener('change', junta);
+  });
   d.dataset.menu = '1'; // não dispara a atualização da agenda ao fechar
 
   // Roteiro da primeira aula: uma lista de blocos (título, minutos e atividades), sem código
@@ -168,7 +180,7 @@ function editar(tabela, linha, instrumentos, recarregar) {
         if (f.hora_fim.value <= f.hora_inicio.value) throw new Error('O fim precisa ser depois do início. Os horários usam o relógio de 24 horas (19:30 vem depois de 08:30).');
       }
       if (tabela === 'bloqueios_agenda') {
-        if (!f.inicio.value || !f.fim.value) throw new Error('Informe quando começa e quando termina.');
+        if (!f.inicio.value || !f.fim.value) throw new Error('Escolha o dia e a hora de início e de término.');
         if (f.fim.value <= f.inicio.value) throw new Error('O término precisa ser depois do início.');
       }
       const dados = {};
@@ -176,7 +188,7 @@ function editar(tabela, linha, instrumentos, recarregar) {
         if (tipo === 'roteiro') { dados[nome] = lerRoteiro(); continue; }
         const v = e.target.elements[nome].value.trim();
         if (v === '') { if (linha) dados[nome] = null; continue; } // vazio em registro novo usa o padrão do banco
-        dados[nome] = tipo === 'datetime-local' ? paraISO(v) : v;
+        dados[nome] = (tipo === 'datetime-local' || tipo === 'datahora') ? paraISO(v) : v;
       }
       try {
         ok(linha ? await sb.from(tabela).update(dados).eq('id', linha.id) : await sb.from(tabela).insert(dados));
