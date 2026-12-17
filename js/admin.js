@@ -2,20 +2,45 @@ import { sb, ok } from './supabaseClient.js';
 import { esc, moeda, modal, comTrava, paraISO } from './ui.js';
 import { FUSO } from './config.js';
 
-const SIM = ['true', 'false'];
-const NIVEL = ['basico', 'intermediario', 'avancado'];
+const SIM = [['true', 'Sim'], ['false', 'Não']];
+const NIVEL = [['basico', 'Básico'], ['intermediario', 'Intermediário'], ['avancado', 'Avançado']];
+const FAIXA = [['geral', 'Geral'], ['infantil', 'Infantil (até 9 anos)'], ['infanto_juvenil', 'Infanto-juvenil (10 a 14)'], ['adulto', 'Adulto (15 anos ou mais)']];
+const TIPO_CHAVE = [['cpf', 'CPF'], ['cnpj', 'CNPJ'], ['telefone', 'Telefone'], ['email', 'E-mail'], ['aleatoria', 'Chave aleatória']];
+const TIPO_PLANO = [['avulso', 'Aula avulsa'], ['pacote_credito', 'Pacote de aulas'], ['recorrente', 'Recorrente']];
+// Nomes que aparecem para o professor (a coluna do banco continua sendo a chave)
+const ROTULOS = {
+  nome_escola: 'Nome da escola', chave_pix: 'Chave Pix', tipo_chave_pix: 'Tipo da chave', nome_beneficiario_pix: 'Nome do beneficiário',
+  cidade_pix: 'Cidade do beneficiário', antecedencia_minima_horas: 'Antecedência mínima para agendar (horas)', aceita_pix: 'Aceita Pix',
+  aceita_dinheiro: 'Aceita dinheiro na aula', roteiro_aula_inicial: 'Roteiro da primeira aula',
+  nome: 'Nome', slug: 'Identificador (sem espaços ou acentos)', descricao_curta: 'Descrição curta', duracao_padrao_min: 'Duração da aula (minutos)',
+  ativo: 'Ativo', instrumento_id: 'Instrumento', tipo: 'Tipo de plano', frequencia_texto: 'Frequência (texto exibido ao aluno)',
+  total_aulas: 'Total de aulas', validade_dias: 'Validade (dias)', preco: 'Preço (R$)', antecedencia_reagendar_horas: 'Antecedência para reagendar (horas)',
+  dia_semana: 'Dia da semana', hora_inicio: 'Início', hora_fim: 'Fim', intervalo_min: 'Intervalo entre aulas (minutos)',
+  inicio: 'Começa em', fim: 'Termina em', motivo: 'Motivo', nivel: 'Nível', faixa_etaria: 'Faixa etária', ordem: 'Ordem',
+  titulo_modulo: 'Título do módulo', conteudo_teorico: 'Conteúdo teórico', conteudo_pratico: 'Conteúdo prático',
+  repertorio_sugerido: 'Repertório sugerido', pdf_material_url: 'Link do PDF de apoio',
+};
+const DICAS = {
+  chave_pix: 'Exatamente como está cadastrada no seu banco.',
+  nome_beneficiario_pix: 'Seu nome ou o da escola, como aparece no app do banco. O app tira os acentos e usa até 25 letras.',
+  cidade_pix: 'Sua cidade. O app tira os acentos e usa até 15 letras.',
+  antecedencia_minima_horas: 'O aluno só consegue marcar aula com pelo menos essa antecedência.',
+  roteiro_aula_inicial: 'Os blocos que você segue na primeira aula de cada aluno. Aparecem no registro da aula.',
+  slug: 'Letras minúsculas e sem acento. Exemplo: violao',
+  intervalo_min: 'Tempo livre entre uma aula e outra.',
+};
 const DIA = ['Domingo', 'Segunda', 'Terça', 'Quarta', 'Quinta', 'Sexta', 'Sábado'];
 const DIAS = DIA.map((nome, i) => [String(i), nome]);
 // Campo: [coluna, tipo ou lista de opções]. Opção pode ser texto ou [valor, rótulo].
 const CADASTROS = {
-  configuracoes_sistema: ['Escola e Pix', [['nome_escola'], ['chave_pix'], ['tipo_chave_pix', ['cpf', 'cnpj', 'telefone', 'email', 'aleatoria']],
-    ['nome_beneficiario_pix'], ['cidade_pix'], ['antecedencia_minima_horas', 'number'], ['aceita_pix', SIM], ['aceita_dinheiro', SIM], ['roteiro_aula_inicial', 'json']]],
+  configuracoes_sistema: ['Escola e Pix', [['nome_escola'], ['tipo_chave_pix', TIPO_CHAVE], ['chave_pix'],
+    ['nome_beneficiario_pix'], ['cidade_pix'], ['antecedencia_minima_horas', 'number'], ['aceita_pix', SIM], ['aceita_dinheiro', SIM], ['roteiro_aula_inicial', 'roteiro']]],
   instrumentos: ['Instrumentos', [['nome'], ['slug'], ['descricao_curta'], ['duracao_padrao_min', 'number'], ['ativo', SIM]]],
-  planos_ofertas: ['Planos e preços', [['nome'], ['instrumento_id', 'instrumento'], ['tipo', ['avulso', 'pacote_credito', 'recorrente']], ['frequencia_texto'],
+  planos_ofertas: ['Planos e preços', [['nome'], ['instrumento_id', 'instrumento'], ['tipo', TIPO_PLANO], ['frequencia_texto'],
     ['total_aulas', 'number'], ['validade_dias', 'number'], ['preco', 'number'], ['antecedencia_reagendar_horas', 'number'], ['ativo', SIM]]],
   disponibilidade_professor: ['Horários de atendimento', [['dia_semana', DIAS], ['hora_inicio', 'time'], ['hora_fim', 'time'], ['intervalo_min', 'number'], ['ativo', SIM]], true],
   bloqueios_agenda: ['Bloqueios na agenda', [['inicio', 'datetime-local'], ['fim', 'datetime-local'], ['motivo']], true],
-  ementas_pedagogicas: ['Ementas', [['instrumento_id', 'instrumento'], ['nivel', NIVEL], ['faixa_etaria', ['geral', 'infantil', 'infanto_juvenil', 'adulto']],
+  ementas_pedagogicas: ['Ementas', [['instrumento_id', 'instrumento'], ['nivel', NIVEL], ['faixa_etaria', FAIXA],
     ['ordem', 'number'], ['titulo_modulo'], ['conteudo_teorico'], ['conteudo_pratico'], ['repertorio_sugerido'], ['pdf_material_url']], true],
 };
 
@@ -63,7 +88,6 @@ const ORDEM = {
 
 function paraCampo(valor, tipo) {
   if (valor == null) return '';
-  if (tipo === 'json') return JSON.stringify(valor, null, 1);
   if (tipo === 'datetime-local') return new Date(valor).toLocaleString('sv-SE', { timeZone: FUSO }).replace(' ', 'T').slice(0, 16);
   if (tipo === 'time') return hm(valor);
   return String(valor);
@@ -73,17 +97,42 @@ function editar(tabela, linha, instrumentos, recarregar) {
   const [titulo, campos, apagavel] = CADASTROS[tabela];
   const controle = ([nome, tipo = 'text']) => {
     const v = paraCampo(linha?.[nome], tipo);
-    if (tipo === 'json') return `<textarea name="${nome}" rows="8">${esc(v)}</textarea>`;
     if (Array.isArray(tipo) || tipo === 'instrumento') {
-      const opcoes = tipo === 'instrumento' ? instrumentos.map((i) => [i.id, i.nome])
-        : tipo.map((o) => (Array.isArray(o) ? o : [o, o === 'true' ? 'Sim' : o === 'false' ? 'Não' : o]));
+      const opcoes = tipo === 'instrumento' ? instrumentos.map((i) => [i.id, i.nome]) : tipo;
       return `<select name="${nome}"><option value="">—</option>${opcoes.map(([o, t]) => `<option value="${esc(o)}" ${o === v ? 'selected' : ''}>${esc(t)}</option>`).join('')}</select>`;
     }
     return `<input name="${nome}" type="${tipo}" ${tipo === 'number' ? 'step="any"' : ''} value="${esc(v)}">`;
   };
-  const d = modal(`<h2>${esc(titulo)}</h2><form>${campos.map((c) => `<label>${esc(c[0].replaceAll('_', ' '))}${controle(c)}</label>`).join('')}
+  const dica = (nome) => (DICAS[nome] ? `<small class="suave">${esc(DICAS[nome])}</small>` : '');
+  const campo = (c) => (c[1] === 'roteiro'
+    ? `<div class="campo-roteiro"><strong>${esc(ROTULOS[c[0]])}</strong>${dica(c[0])}<div id="blocos"></div><button type="button" id="add-bloco" class="discreto">+ Adicionar bloco</button></div>`
+    : `<label>${esc(ROTULOS[c[0]] ?? c[0].replaceAll('_', ' '))}${controle(c)}${dica(c[0])}</label>`);
+  const d = modal(`<h2>${esc(titulo)}</h2><form>${campos.map(campo).join('')}
     <button>Salvar</button>${linha && apagavel ? '<button type="button" id="apagar">Excluir</button>' : ''}</form>`);
   d.dataset.menu = '1'; // não dispara a atualização da agenda ao fechar
+
+  // Roteiro da primeira aula: uma lista de blocos (título, minutos e atividades), sem código
+  const blocos = d.querySelector('#blocos');
+  const novoBloco = (b = {}) => {
+    const el = document.createElement('div');
+    el.className = 'card bloco';
+    el.innerHTML = `<label>Título do bloco<input name="t" value="${esc(b.titulo)}"></label>
+      <label>Minutos<input name="m" type="number" min="1" step="1" value="${esc(b.minutos)}"></label>
+      <label>Atividades<textarea name="a" rows="2">${esc(b.atividades)}</textarea></label>
+      <button type="button" class="discreto" data-remover>Remover bloco</button>`;
+    el.querySelector('[data-remover]').onclick = () => el.remove();
+    blocos.append(el);
+  };
+  const roteiroAtual = linha?.roteiro_aula_inicial;
+  if (blocos) {
+    (Array.isArray(roteiroAtual) ? roteiroAtual : []).forEach(novoBloco);
+    d.querySelector('#add-bloco').onclick = () => novoBloco();
+  }
+  const lerRoteiro = () => [...blocos.querySelectorAll('.bloco')].map((el) => ({
+    titulo: el.querySelector('[name="t"]').value.trim(),
+    minutos: Number(el.querySelector('[name="m"]').value) || 0,
+    atividades: el.querySelector('[name="a"]').value.trim(),
+  })).filter((b) => b.titulo).map((b, i) => ({ bloco: i + 1, ...b }));
   const saida = d.querySelector('.erro');
   const concluir = async () => { d.close(); await recarregar(); };
   d.querySelector('form').onsubmit = (e) => {
@@ -91,9 +140,10 @@ function editar(tabela, linha, instrumentos, recarregar) {
     comTrava(e.submitter, saida, async () => {
       const dados = {};
       for (const [nome, tipo] of campos) {
+        if (tipo === 'roteiro') { dados[nome] = lerRoteiro(); continue; }
         const v = e.target.elements[nome].value.trim();
         if (v === '') { if (linha) dados[nome] = null; continue; } // vazio em registro novo usa o padrão do banco
-        dados[nome] = tipo === 'json' ? JSON.parse(v) : tipo === 'datetime-local' ? paraISO(v) : v;
+        dados[nome] = tipo === 'datetime-local' ? paraISO(v) : v;
       }
       ok(linha ? await sb.from(tabela).update(dados).eq('id', linha.id) : await sb.from(tabela).insert(dados));
       await concluir();

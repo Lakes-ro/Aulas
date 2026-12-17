@@ -1,5 +1,5 @@
 // Cacheia somente o App Shell local. Supabase e CDNs nunca passam pelo cache.
-const CACHE = 'gama-shell-v11';
+const CACHE = 'gama-shell-v12';
 const SHELL = ['./', './index.html', './manifest.json', './css/styles.css',
   ...['config', 'supabaseClient', 'ui', 'theme', 'pwa', 'auth', 'vitrine', 'checkout', 'aluno', 'professor', 'admin', 'notificacoes'].map((n) => `./js/${n}.js`),
   './icons/icon-192.png', './icons/icon-512.png', './icons/apple-touch-icon.png',

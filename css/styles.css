@@ -186,3 +186,9 @@ dialog:not([open]) { pointer-events:none; }
 .item-notif strong, .item-notif span, .item-notif small { display:block; } .item-notif span { color:var(--suave); }
 .item-notif.nova { border-color:var(--acento); background:var(--alto); }
 @media (prefers-reduced-motion:no-preference) { .aviso { animation:surgir .25s ease-out; } }
+
+/* Formulários de cadastro */
+dialog label small, .campo-roteiro > small { display:block; font-weight:400; margin-top:2px; }
+.campo-roteiro { margin-top:14px; } .campo-roteiro strong { display:block; }
+.bloco { margin:10px 0 0; padding:12px; background:var(--fundo); }
+.bloco label:first-child { margin-top:0; }
