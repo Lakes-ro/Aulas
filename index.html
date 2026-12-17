@@ -75,28 +75,20 @@
       <h2 id="planos">Planos</h2>
       <div id="lista-planos" class="planos"></div>
     </section>
-    <section id="area" hidden>
-      <div class="abas" id="abas">
-        <button type="button" data-aba="aulas">Resumo</button>
-        <button type="button" data-aba="financeiro">Financeiro</button>
-        <button type="button" data-aba="tarefas">Tarefas</button>
-        <button type="button" data-aba="duvidas">Dúvidas</button>
+    <section id="area" class="app" hidden>
+      <nav id="menu-aluno" class="lateral" aria-label="Área do aluno"></nav>
+      <div class="principal">
+        <p id="area-erro" class="erro" role="alert"></p>
+        <div id="conteudo"></div>
+        <button id="sair" type="button" class="discreto">Sair da conta</button>
       </div>
-      <p id="area-erro" class="erro" role="alert"></p>
-      <div id="conteudo"></div>
-      <button id="sair" type="button" class="discreto">Sair da conta</button>
     </section>
-    <section id="painel" hidden>
-      <div class="abas" id="painel-abas">
-        <button type="button" data-p="agenda">Agenda</button>
-        <button type="button" data-p="financeiro">Pagamentos</button>
-        <button type="button" data-p="duvidas">Dúvidas</button>
-        <button type="button" data-p="ementas">Ementas</button>
-        <button type="button" data-p="cadastros">Cadastros</button>
-        <button type="button" data-p="exportar">Exportar</button>
+    <section id="painel" class="app" hidden>
+      <nav id="menu-prof" class="lateral" aria-label="Painel do professor"></nav>
+      <div class="principal">
+        <p id="painel-erro" class="erro" role="alert"></p>
+        <div id="painel-conteudo"></div>
       </div>
-      <p id="painel-erro" class="erro" role="alert"></p>
-      <div id="painel-conteudo"></div>
     </section>
   </main>
   <aside id="instalar" class="instalar" hidden>

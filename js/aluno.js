@@ -1,5 +1,5 @@
 import { sb, ok } from './supabaseClient.js';
-import { esc, moeda, dataHora, comTrava, modal, paraISO } from './ui.js';
+import { esc, moeda, dataHora, comTrava, modal, paraISO, montarMenu } from './ui.js';
 import { FUSO } from './config.js';
 import { exigirLogin } from './auth.js';
 import { abrirPagamento, montarHorarios } from './checkout.js';
@@ -16,6 +16,18 @@ let aba = 'aulas';
 let contexto = '';
 let dados = null;
 let usuario = null;
+
+const menu = montarMenu($('#menu-aluno'), [{ titulo: 'Minha área', itens: [
+  { id: 'aulas', rotulo: 'Resumo', icone: 'resumo', principal: true },
+  { id: 'financeiro', rotulo: 'Financeiro', icone: 'pagamentos', principal: true },
+  { id: 'tarefas', rotulo: 'Tarefas', icone: 'tarefas', principal: true },
+  { id: 'duvidas', rotulo: 'Dúvidas', icone: 'duvidas', principal: true },
+] }], aba, (id) => {
+  if (!dados) return;
+  aba = id;
+  desenhar();
+  window.scrollTo({ top: 0 });
+});
 
 // Formatos: checklist_itens [{texto, feito}] · materiais_anexos [{nome, path}] ou [{nome, url}]
 async function prepararAnexo(a) {
@@ -147,7 +159,7 @@ function desenhar() {
   const resumo = () => `<div class="duas"><div>${telaAulas()}</div><div>${telaTarefas()}</div></div>`;
   const telas = { aulas: resumo, financeiro: telaFinanceiro, tarefas: telaTarefas, duvidas: telaDuvidas };
   conteudo.innerHTML = telas[aba]();
-  document.querySelectorAll('[data-aba]').forEach((b) => b.setAttribute('aria-current', b.dataset.aba === aba));
+  menu.marcar(aba);
 }
 
 async function atualizar() {
@@ -157,6 +169,7 @@ async function atualizar() {
     const n = dados.pagamentos.filter((p) => ['pendente', 'comprovante_enviado'].includes(p.status)).length;
     $('#conta-badge').textContent = n;
     $('#conta-badge').hidden = !n;
+    menu.contar('financeiro', n);
     desenhar();
   } catch (e) {
     erro.textContent = `Não foi possível carregar sua área. (${e.message})`;
@@ -181,13 +194,8 @@ $('#sair').onclick = () => comTrava($('#sair'), erro, async () => {
   if (error) throw error;
   location.reload();
 });
-$('#abas').onclick = (e) => {
-  if (!e.target.dataset.aba || !dados) return;
-  aba = e.target.dataset.aba;
-  desenhar();
-};
-// Recarrega após fechar o modal de pagamento
-document.addEventListener('close', () => { if (!area.hidden) atualizar(); }, true);
+// Recarrega após fechar o modal de pagamento (o menu "Mais" não recarrega nada)
+document.addEventListener('close', (e) => { if (!area.hidden && !e.target.dataset?.menu) atualizar(); }, true);
 
 conteudo.addEventListener('click', (e) => {
   const { pagar, dificuldade, agendar, reagendar, dur } = e.target.dataset;

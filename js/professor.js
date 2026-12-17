@@ -1,15 +1,36 @@
 import { sb, ok } from './supabaseClient.js';
-import { esc, moeda, dataHora, comTrava, modal } from './ui.js';
+import { esc, moeda, dataHora, comTrava, modal, montarMenu } from './ui.js';
 import { FUSO, OFFSET } from './config.js';
-import { telaCadastros, telaExportar } from './admin.js';
+import { telaCadastros, telaExportar, telaAlunos, CONFIG } from './admin.js';
 
 const $ = (s) => document.querySelector(s);
 const painel = $('#painel');
 const conteudo = $('#painel-conteudo');
 const erro = $('#painel-erro');
-let aba = 'agenda';
+let aba = 'resumo';
 let semana = 0;
 let sessoes = [];
+
+const GRUPOS = [
+  { titulo: 'Visão geral', itens: [{ id: 'resumo', rotulo: 'Resumo', icone: 'resumo', principal: true }] },
+  { titulo: 'Operação', itens: [
+    { id: 'agenda', rotulo: 'Agenda', icone: 'agenda', principal: true },
+    { id: 'financeiro', rotulo: 'Pagamentos', icone: 'pagamentos', principal: true },
+    { id: 'duvidas', rotulo: 'Dúvidas', icone: 'duvidas', principal: true },
+    { id: 'alunos', rotulo: 'Alunos', icone: 'alunos' },
+  ] },
+  { titulo: 'Configuração', itens: [
+    { id: 'escola', rotulo: 'Escola e Pix', icone: 'escola' },
+    { id: 'horarios', rotulo: 'Horários', icone: 'horarios' },
+    { id: 'bloqueios', rotulo: 'Bloqueios', icone: 'bloqueios' },
+    { id: 'instrumentos', rotulo: 'Instrumentos', icone: 'instrumentos' },
+    { id: 'planos', rotulo: 'Planos e preços', icone: 'planos' },
+    { id: 'ementas', rotulo: 'Ementas', icone: 'ementas' },
+  ] },
+  { titulo: 'Relatórios', itens: [{ id: 'exportar', rotulo: 'Exportar dados', icone: 'exportar' }] },
+];
+const ir = (id) => { aba = id; conteudo.textContent = 'Carregando…'; window.scrollTo({ top: 0 }); desenhar(); };
+const menu = montarMenu($('#menu-prof'), GRUPOS, aba, ir);
 
 const diaDe = (v) => new Date(v).toLocaleDateString('en-CA', { timeZone: FUSO });
 
@@ -25,6 +46,54 @@ const pendentes = async () => ok(await sb.from('pagamentos').select('*, perfis(n
 
 const botoesPagamento = (p) => `<button data-acao="pagar" data-id="${p.id}">Confirmar ${p.metodo === 'pix' ? 'Pix' : 'Dinheiro'} (${moeda(p.valor)})</button>
   <button data-acao="recusar" data-id="${p.id}">Recusar pagamento</button>`;
+
+// Visão geral: o que falta configurar e o que pede atenção agora
+async function resumo() {
+  const agora = new Date();
+  const [cfg, horarios, instrumentos, planos, pagamentos, abertas, proximas, alunos] = await Promise.all([
+    sb.from('configuracoes_sistema').select('*').eq('id', 1).maybeSingle().then(ok),
+    sb.from('disponibilidade_professor').select('id').eq('ativo', true).limit(1).then(ok),
+    sb.from('instrumentos').select('id').eq('ativo', true).limit(1).then(ok),
+    sb.from('planos_ofertas').select('id').eq('ativo', true).limit(1).then(ok),
+    pendentes(),
+    sb.from('duvidas_aluno').select('id').eq('status', 'aberta').then(ok),
+    sb.from('sessoes_aula').select('*, perfis(nome), instrumentos(nome)').in('status_aula', ['confirmada', 'reservada_aguardando_pgto'])
+      .gte('data_hora_fim', agora.toISOString()).lt('data_hora_inicio', new Date(agora.getTime() + 7 * 864e5).toISOString())
+      .order('data_hora_inicio').then(ok),
+    sb.from('perfis').select('id').eq('papel', 'aluno').then(ok),
+  ]);
+  const passos = [
+    [Boolean(cfg?.chave_pix && cfg?.nome_beneficiario_pix && cfg?.cidade_pix), 'Pix configurado (chave, beneficiário e cidade)', 'escola'],
+    [horarios.length > 0, 'Horários de atendimento cadastrados', 'horarios'],
+    [instrumentos.length > 0, 'Pelo menos um instrumento ativo', 'instrumentos'],
+    [planos.length > 0, 'Pelo menos um plano ativo', 'planos'],
+  ];
+  const feitos = passos.filter(([feito]) => feito).length;
+  const checklist = feitos === passos.length
+    ? '<div class="card"><strong class="feito-ok">✓ Tudo configurado.</strong> <span class="suave">A escola está pronta para receber alunos.</span></div>'
+    : `<div class="card destaque"><h3>Antes de abrir para alunos (${feitos} de ${passos.length})</h3><ul class="tarefas-config">${passos.map(([feito, texto, destino]) => `
+      <li><span class="${feito ? 'feito-ok' : 'falta'}" aria-hidden="true">${feito ? '✓' : '○'}</span><span>${esc(texto)}<span class="sr"> ${feito ? 'feito' : 'pendente'}</span></span>
+      ${feito ? '' : `<button type="button" data-ir="${destino}">Configurar</button>`}</li>`).join('')}</ul></div>`;
+  const numero = (n, texto, destino, alerta) => `<button type="button" data-ir="${destino}" class="${alerta && n ? 'alerta' : ''}"><b>${n}</b>${texto}</button>`;
+  return `<h2>Resumo</h2>${checklist}
+    <div class="resumo">${numero(pagamentos.length, 'Pagamentos a confirmar', 'financeiro', true)}${numero(abertas.length, 'Dúvidas abertas', 'duvidas', true)}
+    ${numero(proximas.length, 'Aulas nos próximos 7 dias', 'agenda')}${numero(alunos.length, 'Alunos cadastrados', 'alunos')}</div>
+    <h2>Próximas aulas</h2>${proximas.slice(0, 5).map((s) => `<div class="card"><strong>${dataHora(s.data_hora_inicio)}</strong><br>
+      ${esc(s.perfis?.nome)} · ${esc(s.instrumentos?.nome)} · <span class="selo s-${s.status_aula}">${esc(s.status_aula.replaceAll('_', ' '))}</span></div>`).join('')
+    || '<p class="suave">Nenhuma aula marcada para os próximos 7 dias.</p>'}`;
+}
+
+// Contadores do menu (pagamentos e dúvidas pendentes)
+async function contagens() {
+  try {
+    const [pagamentos, duvidas] = await Promise.all([
+      sb.from('pagamentos').select('id').in('status', ['pendente', 'comprovante_enviado']).then(ok),
+      sb.from('duvidas_aluno').select('id').eq('status', 'aberta').then(ok),
+    ]);
+    menu.contar('financeiro', pagamentos.length);
+    menu.contar('duvidas', duvidas.length);
+  } catch { /* contadores são opcionais */ }
+}
 
 async function agenda() {
   const [de, ate] = limites();
@@ -58,7 +127,7 @@ async function financeiro() {
   await Promise.all(lista.filter((p) => p.comprovante_url).map(async (p) => {
     p.link = (await sb.storage.from('comprovantes-pix').createSignedUrl(p.comprovante_url, 3600)).data?.signedUrl;
   }));
-  return lista.map((p) => `<div class="card destaque">${esc(p.perfis?.nome)} · ${dataHora(p.criado_em)}
+  return `<h2>Pagamentos pendentes</h2>` + lista.map((p) => `<div class="card destaque">${esc(p.perfis?.nome)} · ${dataHora(p.criado_em)}
     ${p.link ? `<br><a href="${esc(p.link)}" target="_blank" rel="noopener">Ver comprovante</a>` : ''}
     ${botoesPagamento(p)}</div>`).join('') || '<p class="suave">Nada pendente.</p>';
 }
@@ -116,20 +185,25 @@ async function registrar(s) {
 
 async function desenhar() {
   erro.textContent = '';
-  document.querySelectorAll('[data-p]').forEach((b) => b.setAttribute('aria-current', b.dataset.p === aba));
+  menu.marcar(aba);
   const atual = aba;
   try {
-    if (atual === 'cadastros') return await telaCadastros(conteudo, erro);
-    if (atual === 'ementas') return await telaCadastros(conteudo, erro, 'ementas_pedagogicas');
-    if (atual === 'exportar') return telaExportar(conteudo, erro);
-    const html = await { agenda, financeiro, duvidas }[atual]();
-    if (atual === aba) conteudo.innerHTML = html;
+    if (CONFIG[atual]) await telaCadastros(conteudo, erro, CONFIG[atual]);
+    else if (atual === 'alunos') await telaAlunos(conteudo, erro);
+    else if (atual === 'exportar') telaExportar(conteudo, erro);
+    else {
+      const html = await { resumo, agenda, financeiro, duvidas }[atual]();
+      if (atual === aba) conteudo.innerHTML = html;
+    }
   } catch (e) {
     erro.textContent = e.message;
   }
+  contagens();
 }
 
 conteudo.addEventListener('click', (e) => {
+  const destino = e.target.closest('[data-ir]');
+  if (destino) { ir(destino.dataset.ir); return; }
   const { acao, id, status } = e.target.dataset;
   if (!acao) return;
   if (acao === 'semana') { semana += Number(id); desenhar(); return; }
@@ -156,9 +230,8 @@ conteudo.addEventListener('submit', (e) => {
 
 $('#nav-prof').onclick = () => { $('#inicio').hidden = true; $('#area').hidden = true; painel.hidden = false; desenhar(); };
 for (const s of ['#nav-inicio', '#nav-area']) $(s).addEventListener('click', () => { painel.hidden = true; });
-$('#painel-abas').onclick = (e) => { if (e.target.dataset.p) { aba = e.target.dataset.p; conteudo.textContent = 'Carregando…'; desenhar(); } };
-// Atualiza a agenda depois de fechar o registro da aula
-document.addEventListener('close', () => { if (!painel.hidden && aba === 'agenda') desenhar(); }, true);
+// Atualiza a agenda depois de fechar o registro da aula (menu "Mais" e formulários de cadastro não contam)
+document.addEventListener('close', (e) => { if (!e.target.dataset?.menu && !painel.hidden && aba === 'agenda') desenhar(); }, true);
 
 // O botão só aparece para o admin_professor (a proteção real é a RLS)
 sb.auth.onAuthStateChange((_evento, sessao) => {
