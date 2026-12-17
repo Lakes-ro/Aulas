@@ -357,6 +357,20 @@ create policy aluno_perguntar on duvidas_aluno for insert to authenticated with 
   and (tarefa_id is null or exists (select 1 from tarefas_casa t where t.id = tarefa_id and t.aluno_id = (select auth.uid())))
   and (sessao_aula_id is null or exists (select 1 from sessoes_aula s where s.id = sessao_aula_id and s.aluno_id = (select auth.uid()))));
 
+-- Permissões de tabela: a RLS decide as linhas; aqui se decide quais operações existem.
+-- Em projetos novos o Supabase não concede nada automaticamente ao app, então tudo é explícito.
+revoke all on all tables in schema public from anon, authenticated;
+grant select on instrumentos, planos_ofertas, ementas_pedagogicas to anon;
+grant select (id, nome_escola) on configuracoes_sistema to anon;
+grant select on configuracoes_sistema, perfis, perfis_com_faixa, instrumentos, planos_ofertas, matriculas_aluno,
+  disponibilidade_professor, bloqueios_agenda, sessoes_aula, anotacoes_aula, pagamentos, ementas_pedagogicas,
+  tarefas_casa, duvidas_aluno to authenticated;
+-- Escrita direta só onde o app precisa (a RLS limita ao professor ou ao dono). Pagamentos, matrículas e aulas só mudam por funções.
+grant insert, update, delete on instrumentos, planos_ofertas, disponibilidade_professor, bloqueios_agenda,
+  ementas_pedagogicas, anotacoes_aula, tarefas_casa to authenticated;
+grant insert, update on configuracoes_sistema, duvidas_aluno to authenticated;
+grant update (nome, whatsapp, data_nascimento, responsavel_nome, responsavel_whatsapp) on perfis to authenticated;
+
 -- Storage
 insert into storage.buckets (id, name, public, file_size_limit, allowed_mime_types) values
   ('materiais-pdf','materiais-pdf',false,10485760,array['application/pdf']),
