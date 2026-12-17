@@ -27,8 +27,28 @@ const DICAS = {
   antecedencia_minima_horas: 'O aluno só consegue marcar aula com pelo menos essa antecedência.',
   roteiro_aula_inicial: 'Os blocos que você segue na primeira aula de cada aluno. Aparecem no registro da aula.',
   slug: 'Letras minúsculas e sem acento. Exemplo: violao',
-  intervalo_min: 'Tempo livre entre uma aula e outra.',
+  intervalo_min: 'Tempo livre entre uma aula e outra. Se deixar em branco, usa 10 minutos.',
+  hora_inicio: 'Relógio de 24 horas. Exemplo: 19:30 é 7:30 da noite.',
+  hora_fim: 'Precisa ser depois do início. Exemplo: início 14:00, fim 18:00.',
 };
+// Horários de 15 em 15 minutos, no relógio de 24 horas (o seletor do celular mostra AM/PM e confunde)
+const HORAS = Array.from({ length: 76 }, (_, i) => {
+  const m = 5 * 60 + i * 15;
+  return `${String(Math.floor(m / 60)).padStart(2, '0')}:${String(m % 60).padStart(2, '0')}`;
+});
+
+// Mensagens do banco em português simples
+function traduzirErro(mensagem, tabela) {
+  if (/disponibilidade_professor_check/.test(mensagem)) return 'O fim precisa ser depois do início. Os horários usam o relógio de 24 horas (19:30 vem depois de 08:30).';
+  if (/exclusion constraint/.test(mensagem)) return tabela === 'disponibilidade_professor'
+    ? 'Este horário se sobrepõe a outro já cadastrado no mesmo dia. Ajuste o início ou o fim.' : 'Este registro entra em conflito com outro já cadastrado.';
+  if (/duplicate key/.test(mensagem)) return 'Já existe um registro com esse nome ou identificador.';
+  if (/not-null constraint/.test(mensagem)) return 'Preencha todos os campos obrigatórios.';
+  if (/foreign key constraint/.test(mensagem)) return 'Não dá para excluir: há aulas, planos ou alunos ligados a este registro. Desative em vez de excluir.';
+  if (/row-level security/.test(mensagem)) return 'Sem permissão para esta ação. Entre com a conta de professor.';
+  if (/check constraint/.test(mensagem)) return 'Algum valor está fora do permitido. Confira os números e as datas.';
+  return mensagem;
+}
 const DIA = ['Domingo', 'Segunda', 'Terça', 'Quarta', 'Quinta', 'Sexta', 'Sábado'];
 const DIAS = DIA.map((nome, i) => [String(i), nome]);
 // Campo: [coluna, tipo ou lista de opções]. Opção pode ser texto ou [valor, rótulo].
@@ -38,7 +58,7 @@ const CADASTROS = {
   instrumentos: ['Instrumentos', [['nome'], ['slug'], ['descricao_curta'], ['duracao_padrao_min', 'number'], ['ativo', SIM]]],
   planos_ofertas: ['Planos e preços', [['nome'], ['instrumento_id', 'instrumento'], ['tipo', TIPO_PLANO], ['frequencia_texto'],
     ['total_aulas', 'number'], ['validade_dias', 'number'], ['preco', 'number'], ['antecedencia_reagendar_horas', 'number'], ['ativo', SIM]]],
-  disponibilidade_professor: ['Horários de atendimento', [['dia_semana', DIAS], ['hora_inicio', 'time'], ['hora_fim', 'time'], ['intervalo_min', 'number'], ['ativo', SIM]], true],
+  disponibilidade_professor: ['Horários de atendimento', [['dia_semana', DIAS], ['hora_inicio', 'hora'], ['hora_fim', 'hora'], ['intervalo_min', 'number'], ['ativo', SIM]], true],
   bloqueios_agenda: ['Bloqueios na agenda', [['inicio', 'datetime-local'], ['fim', 'datetime-local'], ['motivo']], true],
   ementas_pedagogicas: ['Ementas', [['instrumento_id', 'instrumento'], ['nivel', NIVEL], ['faixa_etaria', FAIXA],
     ['ordem', 'number'], ['titulo_modulo'], ['conteudo_teorico'], ['conteudo_pratico'], ['repertorio_sugerido'], ['pdf_material_url']], true],
@@ -89,7 +109,7 @@ const ORDEM = {
 function paraCampo(valor, tipo) {
   if (valor == null) return '';
   if (tipo === 'datetime-local') return new Date(valor).toLocaleString('sv-SE', { timeZone: FUSO }).replace(' ', 'T').slice(0, 16);
-  if (tipo === 'time') return hm(valor);
+  if (tipo === 'time' || tipo === 'hora') return hm(valor);
   return String(valor);
 }
 
@@ -97,6 +117,10 @@ function editar(tabela, linha, instrumentos, recarregar) {
   const [titulo, campos, apagavel] = CADASTROS[tabela];
   const controle = ([nome, tipo = 'text']) => {
     const v = paraCampo(linha?.[nome], tipo);
+    if (tipo === 'hora') {
+      const lista = v && !HORAS.includes(v) ? [...HORAS, v].sort() : HORAS;
+      return `<select name="${nome}"><option value="">—</option>${lista.map((h) => `<option ${h === v ? 'selected' : ''}>${h}</option>`).join('')}</select>`;
+    }
     if (Array.isArray(tipo) || tipo === 'instrumento') {
       const opcoes = tipo === 'instrumento' ? instrumentos.map((i) => [i.id, i.nome]) : tipo;
       return `<select name="${nome}"><option value="">—</option>${opcoes.map(([o, t]) => `<option value="${esc(o)}" ${o === v ? 'selected' : ''}>${esc(t)}</option>`).join('')}</select>`;
@@ -138,6 +162,15 @@ function editar(tabela, linha, instrumentos, recarregar) {
   d.querySelector('form').onsubmit = (e) => {
     e.preventDefault();
     comTrava(e.submitter, saida, async () => {
+      const f = e.target.elements;
+      if (tabela === 'disponibilidade_professor') {
+        if (!f.dia_semana.value || !f.hora_inicio.value || !f.hora_fim.value) throw new Error('Escolha o dia, o início e o fim.');
+        if (f.hora_fim.value <= f.hora_inicio.value) throw new Error('O fim precisa ser depois do início. Os horários usam o relógio de 24 horas (19:30 vem depois de 08:30).');
+      }
+      if (tabela === 'bloqueios_agenda') {
+        if (!f.inicio.value || !f.fim.value) throw new Error('Informe quando começa e quando termina.');
+        if (f.fim.value <= f.inicio.value) throw new Error('O término precisa ser depois do início.');
+      }
       const dados = {};
       for (const [nome, tipo] of campos) {
         if (tipo === 'roteiro') { dados[nome] = lerRoteiro(); continue; }
@@ -145,14 +178,22 @@ function editar(tabela, linha, instrumentos, recarregar) {
         if (v === '') { if (linha) dados[nome] = null; continue; } // vazio em registro novo usa o padrão do banco
         dados[nome] = tipo === 'datetime-local' ? paraISO(v) : v;
       }
-      ok(linha ? await sb.from(tabela).update(dados).eq('id', linha.id) : await sb.from(tabela).insert(dados));
+      try {
+        ok(linha ? await sb.from(tabela).update(dados).eq('id', linha.id) : await sb.from(tabela).insert(dados));
+      } catch (falha) {
+        throw new Error(traduzirErro(falha.message, tabela));
+      }
       await concluir();
     });
   };
   const apagar = d.querySelector('#apagar');
   if (apagar) apagar.onclick = () => comTrava(apagar, saida, async () => {
     if (!confirm('Excluir este registro?')) return;
-    ok(await sb.from(tabela).delete().eq('id', linha.id));
+    try {
+      ok(await sb.from(tabela).delete().eq('id', linha.id));
+    } catch (falha) {
+      throw new Error(traduzirErro(falha.message, tabela));
+    }
     await concluir();
   });
 }
