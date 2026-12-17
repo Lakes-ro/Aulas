@@ -241,10 +241,21 @@ document.addEventListener('gc:ir', (e) => {
 // Atualiza a agenda depois de fechar o registro da aula (menu "Mais" e formulários de cadastro não contam)
 document.addEventListener('close', (e) => { if (!e.target.dataset?.menu && !painel.hidden && aba === 'agenda') desenhar(); }, true);
 
-// O botão só aparece para o admin_professor (a proteção real é a RLS)
+$('#ir-painel').onclick = () => $('#nav-prof').click();
+$('#ir-aluno').onclick = () => $('#nav-area').click();
+
+// O botão só aparece para o admin_professor (a proteção real é a RLS).
+// Ao entrar pela Área do Aluno, o professor é levado ao painel uma única vez por visita.
+let levadoAoPainel = false;
 sb.auth.onAuthStateChange((_evento, sessao) => {
   setTimeout(async () => {
     const { data } = sessao ? await sb.rpc('eh_admin') : { data: false };
-    $('#nav-prof').hidden = data !== true;
+    const professor = data === true;
+    $('#nav-prof').hidden = !professor;
+    $('#aviso-prof').hidden = !professor;
+    if (professor && !levadoAoPainel && !$('#area').hidden) {
+      levadoAoPainel = true;
+      $('#nav-prof').click();
+    }
   }, 0);
 });

@@ -72,6 +72,10 @@
     <section id="area" class="app" hidden>
       <nav id="menu-aluno" class="lateral" aria-label="Área do aluno"></nav>
       <div class="principal">
+        <div id="aviso-prof" class="card destaque linha" hidden>
+          <div><strong>Você é o professor desta escola.</strong><br><small>Esta é a área do aluno. Sua gestão fica no painel do professor.</small></div>
+          <button type="button" id="ir-painel">Abrir painel do professor</button>
+        </div>
         <p id="area-erro" class="erro" role="alert"></p>
         <div id="conteudo"></div>
         <button id="sair" type="button" class="discreto">Sair da conta</button>
@@ -80,6 +84,7 @@
     <section id="painel" class="app" hidden>
       <nav id="menu-prof" class="lateral" aria-label="Painel do professor"></nav>
       <div class="principal">
+        <button type="button" id="ir-aluno" class="discreto">← Ver como aluno</button>
         <p id="painel-erro" class="erro" role="alert"></p>
         <div id="painel-conteudo"></div>
       </div>
