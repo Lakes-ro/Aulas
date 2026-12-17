@@ -214,3 +214,9 @@ dialog label small, .campo-roteiro > small { display:block; font-weight:400; mar
   .semana { grid-template-columns:repeat(auto-fill,minmax(210px,1fr)); }
   .semana section { display:block; }
 }
+
+/* Campo de senha com olhinho */
+.campo-senha { position:relative; display:block; }
+.campo-senha input { width:100%; padding-right:52px; }
+.campo-senha .olho { position:absolute; right:4px; top:50%; transform:translateY(-50%); margin:0; width:44px; min-height:44px; padding:0; background:transparent; color:var(--suave); border:0; }
+.campo-senha .olho:hover { color:var(--texto); background:transparent; }
