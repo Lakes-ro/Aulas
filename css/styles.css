@@ -70,7 +70,7 @@ input[type="radio"], input[type="checkbox"] { width:20px; min-height:20px; accen
 .s-comprovante_enviado { --cor:var(--info); } .s-cancelado, .s-cancelada_professor, .s-falta_sem_reposicao { --cor:var(--erro); }
 .qr { display:block; margin:auto; max-width:220px; width:100%; background:#fff; border-radius:8px; }
 .semana { display:grid; gap:10px; grid-template-columns:repeat(auto-fill,minmax(190px,1fr)); align-items:start; }
-.semana button { font-size:.85rem; min-height:36px; padding:4px 10px; }
+.semana .acoes button { font-size:.85rem; min-height:36px; padding:4px 10px; }
 .banner { border:1px solid var(--borda); border-radius:10px; padding:8px 12px; }
 
 .instalar { position:fixed; z-index:6; right:12px; left:12px; bottom:calc(12px + env(safe-area-inset-bottom)); display:flex; align-items:center; gap:8px; background:var(--card); border:1px solid var(--borda); border-radius:12px; padding:8px 10px; font-size:.85rem; }
@@ -192,3 +192,25 @@ dialog label small, .campo-roteiro > small { display:block; font-weight:400; mar
 .campo-roteiro { margin-top:14px; } .campo-roteiro strong { display:block; }
 .bloco { margin:10px 0 0; padding:12px; background:var(--fundo); }
 .bloco label:first-child { margin-top:0; }
+
+/* Agenda semanal do professor */
+.semana-nav { display:flex; align-items:center; gap:10px; margin-bottom:12px; }
+.semana-nav button { margin:0; min-width:48px; min-height:48px; padding:0 14px; font-size:1.4rem; line-height:1; }
+.semana-nav .discreto { font-size:.9rem; min-width:0; }
+.semana-titulo { flex:1; display:flex; flex-direction:column; align-items:center; line-height:1.2; } .semana-titulo strong { font:700 1.15rem 'Bricolage Grotesque',system-ui,sans-serif; }
+.faixa-dias { display:grid; grid-template-columns:repeat(7,1fr); gap:6px; margin-bottom:14px; }
+.faixa-dias button { display:flex; flex-direction:column; align-items:center; gap:2px; margin:0; padding:8px 0; min-height:0; background:var(--card); color:var(--texto); border:1px solid var(--borda); border-radius:14px; font-weight:500; }
+.faixa-dias small { text-transform:capitalize; opacity:.75; font-size:.72rem; } .faixa-dias b { font-size:1.05rem; }
+.faixa-dias i { font-style:normal; font-size:.7rem; min-height:1em; min-width:1.4em; border-radius:99px; color:#fff; line-height:1.4; } .faixa-dias i.tem { background:var(--acento,#7c5cff); }
+.faixa-dias .hoje { border-color:var(--acento,#7c5cff); }
+.faixa-dias .ativo { background:var(--acento,#7c5cff); color:#fff; border-color:transparent; } .faixa-dias .ativo small { opacity:.9; } .faixa-dias .ativo i.tem { background:#fff; color:#241a66; }
+.semana section { display:none; } .semana section.ativo { display:block; }
+.semana h3 { text-transform:capitalize; margin:0 0 8px; font-size:1rem; }
+.aula-topo { display:flex; align-items:center; justify-content:space-between; gap:8px; margin-bottom:4px; } .hora { font:800 1.35rem 'Bricolage Grotesque',system-ui,sans-serif; }
+.acoes { display:flex; flex-wrap:wrap; gap:8px; margin-top:10px; } .acoes button { flex:1 1 140px; margin:0; }
+.vazio { padding:18px 0; text-align:center; }
+@media (min-width:900px) {
+  .faixa-dias { display:none; }
+  .semana { grid-template-columns:repeat(auto-fill,minmax(210px,1fr)); }
+  .semana section { display:block; }
+}

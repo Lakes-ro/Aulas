@@ -104,22 +104,34 @@ async function agenda() {
   ]);
   sessoes = lista;
   const encerrar = (s, status, texto) => `<button data-acao="encerrar" data-id="${s.id}" data-status="${status}">${texto}</button>`;
-  return `<button data-acao="semana" data-id="-1">← Semana anterior</button><button data-acao="semana" data-id="1">Próxima semana →</button>
-    <h2>Semana de ${de.toLocaleDateString('pt-BR', { timeZone: FUSO })}</h2><div class="semana">` + Array.from({ length: 7 }, (_, i) => {
-    const dia = new Date(de.getTime() + i * 864e5);
-    return `<section><h3>${dia.toLocaleDateString('pt-BR', { timeZone: FUSO, weekday: 'short', day: '2-digit', month: '2-digit' })}</h3>`
-      + (lista.filter((s) => diaDe(s.data_hora_inicio) === diaDe(dia)).map((s) => {
+  const dias = Array.from({ length: 7 }, (_, i) => new Date(de.getTime() + i * 864e5));
+  const doDia = (dia) => lista.filter((s) => diaDe(s.data_hora_inicio) === diaDe(dia));
+  const hoje = new Date().toLocaleDateString('en-CA', { timeZone: FUSO });
+  let sel = dias.findIndex((d) => diaDe(d) === hoje);
+  if (sel < 0) sel = Math.max(0, dias.findIndex((d) => doDia(d).length));
+  const curto = (d, o) => d.toLocaleDateString('pt-BR', { timeZone: FUSO, ...o });
+  const fim = new Date(ate.getTime() - 864e5);
+  const intervalo = `${curto(de, { day: 'numeric' })}${curto(de, { month: 'short' }) === curto(fim, { month: 'short' }) ? '' : ' ' + curto(de, { month: 'short' }).replace('.', '')} – ${curto(fim, { day: 'numeric', month: 'short' }).replace('.', '')}`;
+  const cartao = (s) => {
     const pg = pagamentos.find((p) => p.matricula_id === s.matricula_id);
-    return `<div class="card"><strong>${dataHora(s.data_hora_inicio)}</strong><br>
-      ${esc(s.perfis?.nome)} · ${esc(s.instrumentos?.nome)} · ${esc(s.modalidade)}<br>
-      <span class="selo s-${s.status_aula}">${esc(s.status_aula.replaceAll('_', ' '))}</span>
-      ${s.status_aula === 'cancelada_professor' ? '<p>Crédito mantido: aguardando reposição.</p>' : ''}
-      ${pg ? botoesPagamento(pg) : ''}
-      ${s.status_aula === 'confirmada' ? encerrar(s, 'concluida', 'Concluir aula') + encerrar(s, 'falta_sem_reposicao', 'Falta') : ''}
-      ${['confirmada', 'reservada_aguardando_pgto'].includes(s.status_aula) ? encerrar(s, 'cancelada_professor', 'Cancelar pelo professor') : ''}
-      <button data-acao="registrar" data-id="${s.id}">Registro e tarefa</button></div>`;
-  }).join('') || '<p class="suave">Sem aulas</p>') + '</section>';
-  }).join('') + '</div>';
+    const ativa = ['confirmada', 'reservada_aguardando_pgto'].includes(s.status_aula);
+    return `<div class="card aula"><div class="aula-topo"><strong class="hora">${curto(new Date(s.data_hora_inicio), { hour: '2-digit', minute: '2-digit' })}</strong>
+      <span class="selo s-${s.status_aula}">${esc(s.status_aula.replaceAll('_', ' '))}</span></div>
+      <div>${esc(s.perfis?.nome)}</div><div class="suave">${esc(s.instrumentos?.nome)} · ${esc(s.modalidade)}</div>
+      ${s.status_aula === 'cancelada_professor' ? '<p class="suave">Crédito mantido: aguardando reposição.</p>' : ''}
+      <div class="acoes">${pg ? botoesPagamento(pg) : ''}
+      ${s.status_aula === 'confirmada' ? encerrar(s, 'concluida', 'Concluir') + encerrar(s, 'falta_sem_reposicao', 'Falta') : ''}
+      ${ativa ? encerrar(s, 'cancelada_professor', 'Cancelar aula') : ''}
+      <button data-acao="registrar" data-id="${s.id}">Registro e tarefa</button></div></div>`;
+  };
+  return `<div class="semana-nav"><button data-acao="semana" data-id="-1" aria-label="Semana anterior">‹</button>
+    <div class="semana-titulo"><strong>${intervalo}</strong><span class="suave">${curto(de, { year: 'numeric' })}</span></div>
+    <button data-acao="semana" data-id="1" aria-label="Próxima semana">›</button>
+    ${semana === 0 ? '' : '<button data-acao="hoje" class="discreto">Hoje</button>'}</div>
+    <div class="faixa-dias" role="tablist">${dias.map((d, i) => `<button type="button" role="tab" data-dia="${i}" class="${i === sel ? 'ativo' : ''}${diaDe(d) === hoje ? ' hoje' : ''}" aria-selected="${i === sel}">
+      <small>${curto(d, { weekday: 'short' }).replace('.', '')}</small><b>${curto(d, { day: '2-digit' })}</b><i class="${doDia(d).length ? 'tem' : ''}">${doDia(d).length || ''}</i></button>`).join('')}</div>
+    <div class="semana">${dias.map((d, i) => `<section class="${i === sel ? 'ativo' : ''}" data-secao="${i}"><h3>${curto(d, { weekday: 'long', day: '2-digit', month: '2-digit' })}</h3>
+      ${doDia(d).map(cartao).join('') || '<p class="suave vazio">Sem aulas neste dia.</p>'}</section>`).join('')}</div>`;
 }
 
 async function financeiro() {
@@ -202,11 +214,18 @@ async function desenhar() {
 }
 
 conteudo.addEventListener('click', (e) => {
+  const chip = e.target.closest('[data-dia]');
+  if (chip) {
+    conteudo.querySelectorAll('[data-dia]').forEach((c) => { const on = c === chip; c.classList.toggle('ativo', on); c.setAttribute('aria-selected', on); });
+    conteudo.querySelectorAll('[data-secao]').forEach((x) => x.classList.toggle('ativo', x.dataset.secao === chip.dataset.dia));
+    return;
+  }
   const destino = e.target.closest('[data-ir]');
   if (destino) { ir(destino.dataset.ir); return; }
   const { acao, id, status } = e.target.dataset;
   if (!acao) return;
   if (acao === 'semana') { semana += Number(id); desenhar(); return; }
+  if (acao === 'hoje') { semana = 0; desenhar(); return; }
   comTrava(e.target, erro, async () => {
     if (acao === 'registrar') return registrar(sessoes.find((s) => s.id === id));
     if (!confirm(`Confirmar a ação "${e.target.closest('button').dataset.status ?? acao}"?`)) return;
