@@ -1,0 +1,169 @@
+import { sb, ok } from './supabaseClient.js';
+import { esc, moeda, dataHora, comTrava, modal } from './ui.js';
+import { FUSO, OFFSET } from './config.js';
+import { telaCadastros, telaExportar } from './admin.js';
+
+const $ = (s) => document.querySelector(s);
+const painel = $('#painel');
+const conteudo = $('#painel-conteudo');
+const erro = $('#painel-erro');
+let aba = 'agenda';
+let semana = 0;
+let sessoes = [];
+
+const diaDe = (v) => new Date(v).toLocaleDateString('en-CA', { timeZone: FUSO });
+
+function limites() {
+  const d = new Date(`${new Date().toLocaleDateString('en-CA', { timeZone: FUSO })}T12:00:00${OFFSET}`);
+  d.setUTCDate(d.getUTCDate() - ((d.getUTCDay() + 6) % 7) + semana * 7);
+  const inicio = new Date(`${d.toISOString().slice(0, 10)}T00:00:00${OFFSET}`);
+  return [inicio, new Date(inicio.getTime() + 7 * 864e5)];
+}
+
+const pendentes = async () => ok(await sb.from('pagamentos').select('*, perfis(nome)')
+  .in('status', ['pendente', 'comprovante_enviado']).order('criado_em'));
+
+const botoesPagamento = (p) => `<button data-acao="pagar" data-id="${p.id}">Confirmar ${p.metodo === 'pix' ? 'Pix' : 'Dinheiro'} (${moeda(p.valor)})</button>
+  <button data-acao="recusar" data-id="${p.id}">Recusar pagamento</button>`;
+
+async function agenda() {
+  const [de, ate] = limites();
+  const [lista, pagamentos] = await Promise.all([
+    sb.from('sessoes_aula').select('*, perfis(nome), instrumentos(nome)')
+      .gte('data_hora_inicio', de.toISOString()).lt('data_hora_inicio', ate.toISOString()).order('data_hora_inicio').then(ok),
+    pendentes(),
+  ]);
+  sessoes = lista;
+  const encerrar = (s, status, texto) => `<button data-acao="encerrar" data-id="${s.id}" data-status="${status}">${texto}</button>`;
+  return `<button data-acao="semana" data-id="-1">← Semana anterior</button><button data-acao="semana" data-id="1">Próxima semana →</button>
+    <h2>Semana de ${de.toLocaleDateString('pt-BR', { timeZone: FUSO })}</h2><div class="semana">` + Array.from({ length: 7 }, (_, i) => {
+    const dia = new Date(de.getTime() + i * 864e5);
+    return `<section><h3>${dia.toLocaleDateString('pt-BR', { timeZone: FUSO, weekday: 'short', day: '2-digit', month: '2-digit' })}</h3>`
+      + (lista.filter((s) => diaDe(s.data_hora_inicio) === diaDe(dia)).map((s) => {
+    const pg = pagamentos.find((p) => p.matricula_id === s.matricula_id);
+    return `<div class="card"><strong>${dataHora(s.data_hora_inicio)}</strong><br>
+      ${esc(s.perfis?.nome)} · ${esc(s.instrumentos?.nome)} · ${esc(s.modalidade)}<br>
+      <span class="selo s-${s.status_aula}">${esc(s.status_aula.replaceAll('_', ' '))}</span>
+      ${s.status_aula === 'cancelada_professor' ? '<p>Crédito mantido: aguardando reposição.</p>' : ''}
+      ${pg ? botoesPagamento(pg) : ''}
+      ${s.status_aula === 'confirmada' ? encerrar(s, 'concluida', 'Concluir aula') + encerrar(s, 'falta_sem_reposicao', 'Falta') : ''}
+      ${['confirmada', 'reservada_aguardando_pgto'].includes(s.status_aula) ? encerrar(s, 'cancelada_professor', 'Cancelar pelo professor') : ''}
+      <button data-acao="registrar" data-id="${s.id}">Registro e tarefa</button></div>`;
+  }).join('') || '<p class="suave">Sem aulas</p>') + '</section>';
+  }).join('') + '</div>';
+}
+
+async function financeiro() {
+  const lista = await pendentes();
+  await Promise.all(lista.filter((p) => p.comprovante_url).map(async (p) => {
+    p.link = (await sb.storage.from('comprovantes-pix').createSignedUrl(p.comprovante_url, 3600)).data?.signedUrl;
+  }));
+  return lista.map((p) => `<div class="card destaque">${esc(p.perfis?.nome)} · ${dataHora(p.criado_em)}
+    ${p.link ? `<br><a href="${esc(p.link)}" target="_blank" rel="noopener">Ver comprovante</a>` : ''}
+    ${botoesPagamento(p)}</div>`).join('') || '<p class="suave">Nada pendente.</p>';
+}
+
+async function duvidas() {
+  const [abertas, dificeis] = await Promise.all([
+    sb.from('duvidas_aluno').select('*, perfis(nome), tarefas_casa(titulo)').eq('status', 'aberta').order('criado_em').then(ok),
+    sb.from('tarefas_casa').select('titulo, perfis(nome)').eq('dificuldade_sinalizada', true)
+      .order('criado_em', { ascending: false }).limit(20).then(ok),
+  ]);
+  return `<h2>Dúvidas abertas</h2>${abertas.map((d) => `<form class="card" data-id="${d.id}">
+      <strong>${esc(d.perfis?.nome)}</strong> <small>${esc(d.tarefas_casa?.titulo ?? 'Sobre uma aula')}</small><p>${esc(d.pergunta)}</p>
+      <label>Resposta<textarea name="resposta" rows="3" required></textarea></label><button>Responder</button></form>`).join('')
+    || '<p class="suave">Nenhuma dúvida aberta.</p>'}
+    <h2>Tarefas com dificuldade</h2>${dificeis.map((t) => `<p>${esc(t.perfis?.nome)}: ${esc(t.titulo)}</p>`).join('')
+    || '<p class="suave">Nenhuma.</p>'}`;
+}
+
+async function registrar(s) {
+  const nota = ok(await sb.from('anotacoes_aula').select('*').eq('sessao_aula_id', s.id).maybeSingle());
+  const d = modal(`<h2>${esc(s.perfis?.nome)}</h2>
+    <ol>${s.roteiro_aula.map((b) => `<li><strong>${esc(b.titulo)}</strong> (${esc(b.minutos)} min): ${esc(b.atividades)}</li>`).join('')}</ol>
+    <label>Anotações privadas<textarea id="nota" rows="4">${esc(nota?.anotacoes_professor)}</textarea></label>
+    <button id="salvar">Salvar anotações</button>
+    <h3>Nova tarefa</h3>
+    <label>Título<input id="titulo"></label>
+    <label>Checklist (um item por linha)<textarea id="itens" rows="3"></textarea></label>
+    <label>PDF (até 10 MB)<input id="pdf" type="file" accept="application/pdf"></label>
+    <button id="enviar">Enviar tarefa</button><p id="retorno" role="status"></p>`);
+  const q = (seletor) => d.querySelector(seletor);
+  const acao = (botao, fn) => { botao.onclick = () => comTrava(botao, q('.erro'), fn); };
+  acao(q('#salvar'), async () => {
+    ok(await sb.from('anotacoes_aula').upsert({ sessao_aula_id: s.id, anotacoes_professor: q('#nota').value, atualizado_em: new Date().toISOString() }));
+    q('#retorno').textContent = 'Anotações salvas.';
+  });
+  acao(q('#enviar'), async () => {
+    const titulo = q('#titulo').value.trim();
+    const arquivo = q('#pdf').files[0];
+    if (!titulo) throw new Error('Informe o título.');
+    if (arquivo && (arquivo.type !== 'application/pdf' || arquivo.size > 10485760)) throw new Error('Envie um PDF de até 10 MB.');
+    const anexos = [];
+    if (arquivo) {
+      const path = `${s.aluno_id}/${Date.now()}.pdf`;
+      ok(await sb.storage.from('materiais-pdf').upload(path, arquivo));
+      anexos.push({ nome: arquivo.name, path });
+    }
+    ok(await sb.from('tarefas_casa').insert({
+      sessao_aula_id: s.id, aluno_id: s.aluno_id, titulo, materiais_anexos: anexos,
+      checklist_itens: q('#itens').value.split('\n').map((t) => t.trim()).filter(Boolean).map((texto) => ({ texto, feito: false })),
+    }));
+    q('#titulo').value = q('#itens').value = q('#pdf').value = '';
+    q('#retorno').textContent = 'Tarefa enviada.';
+  });
+}
+
+async function desenhar() {
+  erro.textContent = '';
+  document.querySelectorAll('[data-p]').forEach((b) => b.setAttribute('aria-current', b.dataset.p === aba));
+  const atual = aba;
+  try {
+    if (atual === 'cadastros') return await telaCadastros(conteudo, erro);
+    if (atual === 'ementas') return await telaCadastros(conteudo, erro, 'ementas_pedagogicas');
+    if (atual === 'exportar') return telaExportar(conteudo, erro);
+    const html = await { agenda, financeiro, duvidas }[atual]();
+    if (atual === aba) conteudo.innerHTML = html;
+  } catch (e) {
+    erro.textContent = e.message;
+  }
+}
+
+conteudo.addEventListener('click', (e) => {
+  const { acao, id, status } = e.target.dataset;
+  if (!acao) return;
+  if (acao === 'semana') { semana += Number(id); desenhar(); return; }
+  comTrava(e.target, erro, async () => {
+    if (acao === 'registrar') return registrar(sessoes.find((s) => s.id === id));
+    if (!confirm(`Confirmar a ação "${e.target.closest('button').dataset.status ?? acao}"?`)) return;
+    ok(acao === 'encerrar'
+      ? await sb.rpc('encerrar_aula', { p_sessao: id, p_status: status })
+      : await sb.rpc('decidir_pagamento', { p_pagamento: id, p_aprovar: acao === 'pagar' }));
+    await desenhar();
+  });
+});
+
+conteudo.addEventListener('submit', (e) => {
+  if (aba !== 'duvidas') return;
+  e.preventDefault();
+  comTrava(e.submitter, erro, async () => {
+    ok(await sb.from('duvidas_aluno').update({
+      resposta_professor: e.target.elements.resposta.value.trim(), status: 'respondida', respondido_em: new Date().toISOString(),
+    }).eq('id', e.target.dataset.id));
+    await desenhar();
+  });
+});
+
+$('#nav-prof').onclick = () => { $('#inicio').hidden = true; $('#area').hidden = true; painel.hidden = false; desenhar(); };
+for (const s of ['#nav-inicio', '#nav-area']) $(s).addEventListener('click', () => { painel.hidden = true; });
+$('#painel-abas').onclick = (e) => { if (e.target.dataset.p) { aba = e.target.dataset.p; conteudo.textContent = 'Carregando…'; desenhar(); } };
+// Atualiza a agenda depois de fechar o registro da aula
+document.addEventListener('close', () => { if (!painel.hidden && aba === 'agenda') desenhar(); }, true);
+
+// O botão só aparece para o admin_professor (a proteção real é a RLS)
+sb.auth.onAuthStateChange((_evento, sessao) => {
+  setTimeout(async () => {
+    const { data } = sessao ? await sb.rpc('eh_admin') : { data: false };
+    $('#nav-prof').hidden = data !== true;
+  }, 0);
+});
