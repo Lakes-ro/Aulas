@@ -230,6 +230,14 @@ conteudo.addEventListener('submit', (e) => {
 
 $('#nav-prof').onclick = () => { $('#inicio').hidden = true; $('#area').hidden = true; painel.hidden = false; desenhar(); };
 for (const s of ['#nav-inicio', '#nav-area']) $(s).addEventListener('click', () => { painel.hidden = true; });
+// Toque num aviso (sino, aviso na tela ou notificação do sistema) abre a seção certa do painel
+document.addEventListener('gc:ir', (e) => {
+  if (e.detail.area !== 'p') return;
+  $('#inicio').hidden = true;
+  $('#area').hidden = true;
+  painel.hidden = false;
+  ir(GRUPOS.some((g) => g.itens.some((i) => i.id === e.detail.aba)) ? e.detail.aba : 'resumo');
+});
 // Atualiza a agenda depois de fechar o registro da aula (menu "Mais" e formulários de cadastro não contam)
 document.addEventListener('close', (e) => { if (!e.target.dataset?.menu && !painel.hidden && aba === 'agenda') desenhar(); }, true);
 

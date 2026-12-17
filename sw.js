@@ -1,7 +1,7 @@
 // Cacheia somente o App Shell local. Supabase e CDNs nunca passam pelo cache.
-const CACHE = 'gama-shell-v8';
+const CACHE = 'gama-shell-v9';
 const SHELL = ['./', './index.html', './manifest.json', './css/styles.css',
-  ...['config', 'supabaseClient', 'ui', 'theme', 'pwa', 'auth', 'vitrine', 'checkout', 'aluno', 'professor', 'admin'].map((n) => `./js/${n}.js`),
+  ...['config', 'supabaseClient', 'ui', 'theme', 'pwa', 'auth', 'vitrine', 'checkout', 'aluno', 'professor', 'admin', 'notificacoes'].map((n) => `./js/${n}.js`),
   './icons/icon-192.png', './icons/icon-512.png', './icons/apple-touch-icon.png',
   ...['teclado', 'violao', 'ukulele', 'violino'].map((n) => `./assets/${n}.jpg`)];
 const URLS = new Set(SHELL.map((u) => new URL(u, self.location).href));
@@ -29,4 +29,35 @@ self.addEventListener('fetch', (e) => {
     }
     return res;
   }).catch(async () => (await caches.match(url)) || Response.error()));
+});
+
+// Aviso com o app fechado (enviado pela Edge Function "enviar-push").
+// Todo push precisa mostrar uma notificação (o iPhone cancela a inscrição se não mostrar).
+// O som e a vibração são os do próprio sistema; "tag" evita avisar duas vezes a mesma notificação.
+self.addEventListener('push', (e) => {
+  let n = {};
+  try { n = e.data.json(); } catch { n = { titulo: 'Gama Class', corpo: e.data ? e.data.text() : '' }; }
+  e.waitUntil(self.registration.showNotification(n.titulo || 'Gama Class', {
+    body: n.corpo || '',
+    icon: './icons/icon-192.png',
+    badge: './icons/icon-192.png',
+    tag: n.id || undefined,
+    data: { destino: n.destino || '' },
+    vibrate: [200, 100, 200, 100, 350],
+  }));
+});
+
+self.addEventListener('notificationclick', (e) => {
+  e.notification.close();
+  const destino = (e.notification.data && e.notification.data.destino) || '';
+  e.waitUntil((async () => {
+    const janelas = await self.clients.matchAll({ type: 'window', includeUncontrolled: true });
+    const aberta = janelas.find((j) => 'focus' in j);
+    if (aberta) {
+      await aberta.focus();
+      aberta.postMessage({ tipo: 'ir', destino });
+      return;
+    }
+    await self.clients.openWindow(`./#ir=${encodeURIComponent(destino)}`);
+  })());
 });

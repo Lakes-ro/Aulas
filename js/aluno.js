@@ -3,6 +3,7 @@ import { esc, moeda, dataHora, comTrava, modal, paraISO, montarMenu } from './ui
 import { FUSO } from './config.js';
 import { exigirLogin } from './auth.js';
 import { abrirPagamento, montarHorarios } from './checkout.js';
+import { desligarAvisos } from './notificacoes.js';
 
 const $ = (s) => document.querySelector(s);
 const area = $('#area');
@@ -189,7 +190,14 @@ $('#nav-area').onclick = async () => {
   }
 };
 $('#nav-inicio').onclick = () => { area.hidden = true; $('#inicio').hidden = false; };
+// Toque num aviso (sino, aviso na tela ou notificação do sistema) leva à tela certa
+document.addEventListener('gc:ir', (e) => {
+  if (e.detail.area !== 'a') return;
+  if (['aulas', 'financeiro', 'tarefas', 'duvidas'].includes(e.detail.aba)) aba = e.detail.aba;
+  $('#nav-area').click();
+});
 $('#sair').onclick = () => comTrava($('#sair'), erro, async () => {
+  await desligarAvisos();
   const { error } = await sb.auth.signOut();
   if (error) throw error;
   location.reload();
